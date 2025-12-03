@@ -1,0 +1,196 @@
+{{ 'best-sellers.css' | asset_url | stylesheet_tag }}
+
+<div class="best-sellers">
+  <aside class="bs-left">
+    <h2>Best sellers</h2>
+    <h3>Trending Products</h3>
+    {% for block in section.blocks %}
+      {% assign col = block.settings.collection %}
+      {% if col %}
+        <button 
+          class="bs-tab {% if forloop.first %}is-active{% endif %}"
+          data-block-id="{{ block.id }}"
+        >
+          {{ block.settings.collection_title | default: col.title }}
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14.4297 5.92999L20.4997 12L14.4297 18.07" stroke="black" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3.5 12H20.33" stroke="black" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      {% endif %}
+    {% endfor %}
+  </aside>
+
+  <div class="bs-content" id="bs-content"></div>
+</div>
+
+<script>
+window.BS_DATA = {
+  {% for block in section.blocks %}
+    {% assign col = block.settings.collection %}
+    {% assign override = block.settings.product_override %}
+
+    {% assign product = nil %}
+    {% if override != blank %}
+      {% assign product = override %}
+    {% elsif col != blank and col.products != blank and col.products.size > 0 %}
+      {% assign product = col.products.first %}
+    {% endif %}
+
+    {% assign av_variant = nil %}
+    {% if product %}
+      {% assign av_variant = product.variants | where: "available", true | first %}
+      {% if av_variant == nil %}
+        {% assign av_variant = product.variants.first %}
+      {% endif %}
+    {% endif %}
+
+    "{{ block.id }}": {
+      "title": {% if product %}{{ product.title | json }}{% else %}""{% endif %},
+      "url": {% if product and product.url %}{{ product.url | json }}{% else %}""{% endif %},
+      "price": {% if av_variant %}{{ av_variant.price | money | json }}{% elsif product and product.price != blank %}{{ product.price | money | json }}{% else %}""{% endif %},
+      "compare_at_price": {% if av_variant and av_variant.compare_at_price and av_variant.compare_at_price > av_variant.price %}{{ av_variant.compare_at_price | money | json }}{% else %}null{% endif %},
+      "image_1x": {% if product and product.featured_image %}{{ product.featured_image | image_url: width: 816 | json }}{% else %}null{% endif %},
+      "image_2x": {% if product and product.featured_image %}{{ product.featured_image | image_url: width: 1632 | json }}{% else %}null{% endif %},
+      "placeholder_svg": {{ 'product-1' | placeholder_svg_tag | strip_newlines | json }},
+      "tags": [
+        {% if product and product.tags %}
+          {% for t in product.tags limit:3 %}
+            {{ t | json }}{% unless forloop.last %},{% endunless %}
+          {% endfor %}
+        {% endif %}
+      ],
+      "variant_id": {% if av_variant %}{{ av_variant.id | json }}{% else %}null{% endif %},
+      "available": {% if av_variant and av_variant.available %}true{% else %}false{% endif %}
+    }{% unless forloop.last %},{% endunless %}
+  {% endfor %}
+};
+</script>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const tabs = document.querySelectorAll(".bs-tab");
+  const output = document.getElementById("bs-content");
+  const DATA = window.BS_DATA;
+
+  const escapeHtml = (s) =>
+    String(s || "").replace(/[&<>"']/g, (m) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])
+    );
+
+  function render(blockId) {
+    const p = DATA[blockId];
+    if (!p) {
+      output.innerHTML = "<p>No product</p>";
+      return;
+    }
+
+    const imgHtml = p.image_1x
+      ? `<a href="${escapeHtml(p.url)}" class="bs-image-wrap">
+          <img loading="lazy"
+            src="${escapeHtml(p.image_1x)}"
+            srcset="${escapeHtml(p.image_1x)} 1x, ${escapeHtml(p.image_2x)} 2x"
+            alt="${escapeHtml(p.title)}">
+        </a>`
+      : `<a href="${escapeHtml(p.url)}" class="bs-image-wrap">${p.placeholder_svg}</a>`;
+
+    const tagsHtml = (p.tags || [])
+      .map((tag) => {
+        const isSale = String(tag).toLowerCase() === "sale";
+        return `<span class="bs-tag ${isSale ? "bs-tag--red" : ""}">${escapeHtml(tag)}</span>`;
+      })
+      .join("");
+
+    const disabled = p.available ? "" : "disabled";
+
+    const priceHtml = (() => {
+      if (p.compare_at_price) {
+        return `<div class="bs-price">
+            <span class="sale-price">${escapeHtml(p.price)}</span>
+            <span class="old-price">${escapeHtml(p.compare_at_price)}</span>
+          </div>`;
+      } else {
+        return `<div class="bs-price"><span class="price">${escapeHtml(p.price)}</span></div>`;
+      }
+    })();
+
+    output.innerHTML = `
+      <div class="bs-product">
+        ${imgHtml}
+        <div class="bs-tags">${tagsHtml}</div>
+        <div class="bs-bottom-prod-info">
+          <a href="${escapeHtml(p.url)}" class="bs-title">${escapeHtml(p.title)}</a>
+          ${priceHtml}
+        </div>
+        <div class="bs-actions">
+          <button class="bs-action-btn bs-heart" type="button">
+            <svg width="23" height="20" viewBox="0 0 23 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M20.0413 2.36183C19.5305 1.85083 18.9241 1.44547 18.2566 1.16891C17.5892 0.892347 16.8738 0.75 16.1513 0.75C15.4288 0.75 14.7134 0.892347 14.0459 1.16891C13.3785 1.44547 12.772 1.85083 12.2613 2.36183L11.2013 3.42183L10.1413 2.36183C9.1096 1.33013 7.71032 0.750535 6.25129 0.750535C4.79226 0.750535 3.39298 1.33013 2.36129 2.36183C1.3296 3.39352 0.75 4.79279 0.75 6.25183C0.75 7.71086 1.3296 9.11013 2.36129 10.1418L3.42129 11.2018L11.2013 18.9818L18.9813 11.2018L20.0413 10.1418C20.5523 9.63107 20.9576 9.02464 21.2342 8.35718C21.5108 7.68972 21.6531 6.97431 21.6531 6.25183C21.6531 5.52934 21.5108 4.81393 21.2342 4.14647C20.9576 3.47901 20.5523 2.87258 20.0413 2.36183V2.36183Z" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button> 
+          <button class="bs-action-btn bs-eye" type="button"${disabled ? ' disabled' : ''} data-variant="${p.variant_id || ""}">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M15.5819 12C15.5819 13.98 13.9819 15.58 12.0019 15.58C10.0219 15.58 8.42188 13.98 8.42188 12C8.42188 10.02 10.0219 8.41998 12.0019 8.41998C13.9819 8.41998 15.5819 10.02 15.5819 12Z" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M11.9998 20.27C15.5298 20.27 18.8198 18.19 21.1098 14.59C22.0098 13.18 22.0098 10.81 21.1098 9.39997C18.8198 5.79997 15.5298 3.71997 11.9998 3.71997C8.46984 3.71997 5.17984 5.79997 2.88984 9.39997C1.98984 10.81 1.98984 13.18 2.88984 14.59C5.17984 18.19 8.46984 20.27 11.9998 20.27Z" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button> 
+        </div>
+      </div>
+    `;
+  }
+
+  tabs.forEach(btn => {
+    btn.addEventListener("click", () => {
+      tabs.forEach(b => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      render(btn.dataset.blockId);
+    });
+  });
+
+  if (tabs[0]) render(tabs[0].dataset.blockId);
+
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".bs-eye");
+    if (!btn || btn.disabled) return;
+
+    try {
+      await fetch("/cart/add.js", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: btn.dataset.variant, quantity: 1 })
+      });
+
+      const cartRes = await fetch("/cart.js");
+      const cart = await cartRes.json();
+
+      const cartCount = document.querySelector(".cart-bubble__text-count");
+      if (cartCount) cartCount.textContent = cart.item_count;
+    } catch (err) {
+      console.error(err);
+    }
+  });
+});
+</script>
+
+{% schema %}
+{
+  "name": "Best sellers",
+  "settings": [
+    { "type": "text", "id": "section_label", "label": "Section label" },
+    { "type": "text", "id": "title", "label": "Title" }
+  ],
+  "blocks": [
+    {
+      "type": "collection",
+      "name": "Collection",
+      "settings": [
+        { "type": "collection", "id": "collection", "label": "Collection" },
+        { "type": "text", "id": "collection_title", "label": "Collection title" },
+        { "type": "product", "id": "product_override", "label": "Product override" }
+      ]
+    }
+  ],
+  "max_blocks": 3,
+  "presets": [{ "name": "Best sellers" }]
+}
+{% endschema %}
